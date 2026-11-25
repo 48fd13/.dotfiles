@@ -1,0 +1,4 @@
+# rcfile for bash shells started by dotfiles-lite (start script and tmux panes):
+# the server's own ~/.bashrc first, then the bundle.
+[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/activate"

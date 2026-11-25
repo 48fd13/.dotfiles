@@ -1,0 +1,4 @@
+#!/bin/sh
+# Start an interactive bash with the bundle active: ssh -t host ~/.dotfiles-lite/start
+D="$(cd "$(dirname "$0")" && pwd)"
+exec bash --rcfile "$D/config/bashrc" -i

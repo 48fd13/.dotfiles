@@ -9,6 +9,7 @@ installers: a full one for a workstation and a no-root one for remote VMs.
 ```
 setup.sh              full workstation setup
 setup-remote.sh       lightweight, no-root setup for remote VMs
+lite/                 offline bundle for servers (build.sh, push.sh)
 scripts/lib.sh        helpers shared by both setup scripts
 scripts/check-tools.sh     report which workflow tools are installed
 scripts/install-tools.sh   preview/run package-manager installs for missing tools
@@ -86,6 +87,94 @@ Copy just the files the script uses, then run it:
 rsync -a --relative setup-remote.sh scripts/lib.sh shell/ user@host:.dotfiles/
 ssh user@host '~/.dotfiles/setup-remote.sh'
 ```
+
+### Offline bundle for servers (`lite/`)
+
+For servers that should not download anything, or where you do not want to
+change the account: build one tarball on the workstation, copy it over, use it
+on demand.
+
+Get it from the latest GitHub release. On a server that can reach GitHub:
+
+```sh
+cd /tmp
+curl -fsSLO https://github.com/48fd13/.dotfiles/releases/latest/download/dotfiles-lite.tar.gz
+curl -fsSLO https://github.com/48fd13/.dotfiles/releases/latest/download/dotfiles-lite.tar.gz.sha256
+sha256sum -c dotfiles-lite.tar.gz.sha256
+mkdir -p ~/.dotfiles-lite && tar -xzf dotfiles-lite.tar.gz -C ~/.dotfiles-lite --strip-components=1
+rm dotfiles-lite.tar.gz dotfiles-lite.tar.gz.sha256
+```
+
+The same `tar` command updates an existing copy and keeps its `state/`. For a
+server without internet access, download the two files on the workstation into
+`lite/dist/` and use `lite/push.sh`, or build locally:
+
+```sh
+lite/build.sh                    # on the workstation: dist/dotfiles-lite.tar.gz
+lite/push.sh user@host1 host2    # copy and unpack into ~/.dotfiles-lite
+```
+
+Releases are built by `.github/workflows/lite.yml`: push a tag such as
+`lite-v2026.11.25`. It compiles tmux and Neovim on native x86_64 and arm64
+runners, assembles the bundle with `lite/build.sh`, runs an offline smoke test
+on both CPUs, and attaches the bundle and its `.sha256` to the release.
+
+On the server, nothing is active until you ask for it:
+
+```sh
+. ~/.dotfiles-lite/activate      # this shell: PATH, aliases, fzf, zoxide, prompt
+tmux new -A -s main              # bundled tmux with your config
+```
+
+Or in one step from the workstation:
+`ssh -t host '~/.dotfiles-lite/bin/tmux new -A -s main'`.
+
+What is in it, for both x86_64 and aarch64 Linux:
+- tmux and Neovim compiled statically (Alpine/musl in Docker), so they run on
+  any Linux, old glibc such as RHEL 8 included. A static Neovim cannot load
+  tree-sitter parsers, so highlighting uses the classic Vim syntax files and
+  the bundled runtime's `ftplugin/help.lua` is patched to skip its
+  parser-only extras
+- fzf, rg, jq, zoxide: pinned upstream release binaries, SHA-256 checked at
+  build time
+- the tmux config (`tmux/.tmux.conf`, without TPM plugins) and `shell/shell.sh`
+- a plugin-free Neovim config with the same leader keys
+  (`lite/files/config/nvim/init.lua`)
+- terminfo for alacritty, tmux-256color and others the server may not know
+
+Footprint:
+- everything lives in `~/.dotfiles-lite`; no rc file, dotfile or system path is
+  changed, and `rm -rf ~/.dotfiles-lite` removes it all
+- tool state (zoxide, Neovim history, swap, marks) stays in
+  `~/.dotfiles-lite/state/`, and `push.sh` keeps it across updates
+- the bundled tmux uses its own socket (`-L dotfiles-lite`), so it never talks
+  to a system tmux of another version; new panes start bash with the bundle
+  active
+- the bundled Neovim ignores the server's `~/.config/nvim`
+
+Neovim without plugins maps the usual keys to built-ins:
+- `Space ff`/`gf`: `:find` with fuzzy matches over `rg --files`, shown while
+  you type; `Space fb`/`bb`: `:b` the same way; `Space fr`: recent files
+- `Space fg`: prompt for a pattern, rg results in the quickfix list
+- `Space e`/`E`/`pv`: netrw instead of Neo-tree
+- `Space gs`, `gc`, `gd`, `gh`: git status, log, diff, file history in a
+  scratch tab (`q` closes); `Space gb`: blame the current line
+- `Space ha`, `hh`, `1`-`4`, `hp`/`hn`, `hc`: a harpoon-like file list per
+  directory
+- buffer, window, diagnostic and LSP keys are the same as the full config
+- yanks reach your local clipboard through OSC 52; paste uses Neovim's
+  registers
+
+Not bundled: starship (the bundle sets a plain `user@host dir ❯` prompt),
+lazygit, delta, bat, fd, and tmux plugins.
+
+Update: change a version and its SHA-256 in `lite/build.sh`, delete the
+matching `lite/.cache/` entry, rebuild, push again. Compiled tmux and Neovim
+are cached in `lite/.cache/`; a fresh x86_64 Neovim build on an Apple Silicon
+Mac runs emulated and takes several minutes.
+
+Tested offline (`docker run --network none`) on Ubuntu 22.04 x86_64, Debian 12
+aarch64 and Rocky Linux 8 x86_64 (glibc 2.28).
 
 ## Shell (`shell/shell.sh`)
 

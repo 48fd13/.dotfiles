@@ -39,6 +39,14 @@ if has nvim; then
   alias v=nvim vi=nvim vim=nvim
 fi
 
+# zsh line editing: vi mode with zsh's default vi bindings.
+# Esc for normal mode (prompt ❮), i or a for insert mode (prompt ❯).
+if [ "$dotfiles_shell" = zsh ]; then
+  bindkey -v
+  # Wait 10ms instead of 400ms after Esc for a longer key sequence.
+  KEYTIMEOUT=1
+fi
+
 # fzf: Ctrl-r history, Ctrl-t files, Alt-c directories
 if has fzf; then
   if has fd; then

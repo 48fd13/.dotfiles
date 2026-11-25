@@ -16,6 +16,10 @@ return {
             enabled = true,
           },
           use_libuv_file_watcher = true,
+          filtered_items = {
+            hide_dotfiles = false,   -- show hidden files (dotfiles)
+            hide_gitignored = false, -- show gitignored files
+          },
           window = {
             width = 30,
             mappings = {

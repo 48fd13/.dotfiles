@@ -1,0 +1,50 @@
+# dotfiles-lite: source this file to use the bundle in the current shell.
+#   . ~/.dotfiles-lite/activate
+# Works in bash and zsh. Nothing outside the bundle folder is changed; tool
+# state (zoxide, nvim history, marks) is kept in <bundle>/state/.
+
+if [ -n "${BASH_SOURCE:-}" ]; then
+  DOTFILES_LITE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+elif [ -n "${ZSH_VERSION:-}" ]; then
+  eval 'DOTFILES_LITE="${${(%):-%x}:A:h}"'
+else
+  echo "dotfiles-lite: source this from bash or zsh" >&2
+  return 1 2>/dev/null || exit 1
+fi
+export DOTFILES_LITE
+
+case "$(uname -m)" in
+  x86_64|amd64) DOTFILES_LITE_ARCH=x86_64 ;;
+  aarch64|arm64) DOTFILES_LITE_ARCH=aarch64 ;;
+  *)
+    echo "dotfiles-lite: unsupported CPU $(uname -m)" >&2
+    return 1 2>/dev/null || exit 1
+    ;;
+esac
+export DOTFILES_LITE_ARCH
+
+# Wrappers (tmux, nvim) first, then the static binaries for this CPU.
+case ":$PATH:" in
+  *":$DOTFILES_LITE/bin:"*) ;;
+  *) PATH="$DOTFILES_LITE/bin:$DOTFILES_LITE/$DOTFILES_LITE_ARCH/bin:$PATH" ;;
+esac
+export PATH
+
+# Bundled terminfo for terminals the server may not know (alacritty,
+# tmux-256color). The trailing colon keeps the system defaults.
+case ":${TERMINFO_DIRS:-}:" in
+  *":$DOTFILES_LITE/terminfo:"*) ;;
+  *) export TERMINFO_DIRS="$DOTFILES_LITE/terminfo:${TERMINFO_DIRS:-}" ;;
+esac
+
+mkdir -p "$DOTFILES_LITE/state/zoxide"
+export _ZO_DATA_DIR="$DOTFILES_LITE/state/zoxide"
+
+. "$DOTFILES_LITE/config/shell.sh"
+
+# Plain prompt (starship is not bundled): user@host and the directory.
+if [ -n "${BASH_VERSION:-}" ]; then
+  PS1='\[\e[1m\]\u@\h\[\e[0m\] \w ❯ '
+elif [ -n "${ZSH_VERSION:-}" ]; then
+  PROMPT='%B%n@%m%b %~ ❯ '
+fi

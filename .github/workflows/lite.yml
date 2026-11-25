@@ -1,0 +1,86 @@
+# Build the offline server bundle (lite/) and publish it as a GitHub release.
+#
+# Push a tag such as lite-v2026.11.25 to build and release. A manual run
+# (Actions tab, "Run workflow") builds only and keeps the bundle as a workflow
+# artifact. Each CPU is compiled on its own native runner, so nothing is emulated.
+name: lite bundle
+
+on:
+  push:
+    tags: ["lite-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile static tmux and Neovim
+        run: lite/build.sh --compile ${{ matrix.arch }}
+      # A tarball keeps the executable bits, which workflow artifacts drop.
+      - name: Pack compiled binaries
+        run: tar -czf compiled-${{ matrix.arch }}.tar.gz -C lite/.cache tmux-build-${{ matrix.arch }} nvim-build-${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compiled-${{ matrix.arch }}
+          path: compiled-${{ matrix.arch }}.tar.gz
+          retention-days: 3
+
+  bundle:
+    needs: compile
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: compiled-*
+          merge-multiple: true
+      - name: Unpack compiled binaries
+        run: |
+          mkdir -p lite/.cache
+          for f in compiled-*.tar.gz; do tar -xzf "$f" -C lite/.cache; done
+      - name: Assemble bundle
+        run: lite/build.sh
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Smoke test offline on both CPUs
+        run: |
+          for platform in linux/amd64 linux/arm64; do
+            docker run --rm --network none --platform "$platform" \
+              -v "$PWD/lite/dist/dotfiles-lite.tar.gz:/bundle.tgz:ro" debian:12 bash -euc '
+                mkdir ~/.dotfiles-lite && tar -xzf /bundle.tgz -C ~/.dotfiles-lite --strip-components=1
+                . ~/.dotfiles-lite/activate
+                tmux -V && nvim --version | head -n 1 && rg --version | head -n 1
+                fzf --version && jq --version && zoxide --version
+                nvim --headless -c help -c "lua assert(vim.v.errmsg == \"\", vim.v.errmsg)" -c "qa!"'
+          done
+      - name: Keep the bundle (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotfiles-lite
+          path: |
+            lite/dist/dotfiles-lite.tar.gz
+            lite/dist/dotfiles-lite.tar.gz.sha256
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/lite-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            lite/dist/dotfiles-lite.tar.gz lite/dist/dotfiles-lite.tar.gz.sha256 \
+            --title "dotfiles-lite $GITHUB_REF_NAME" \
+            --notes-file <(printf 'Offline server bundle (x86_64 and aarch64 Linux).\n\n```\n%s\n```\n' "$(tar -xzOf lite/dist/dotfiles-lite.tar.gz dotfiles-lite/VERSION)")

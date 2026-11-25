@@ -1,0 +1,15 @@
+#!/bin/sh
+# Bundled Neovim with the bundle's plugin-free config. The server's own
+# ~/.config/nvim is not loaded; state goes to <bundle>/state/nvim.
+D="$(cd "$(dirname "$0")/.." && pwd)"
+case "$(uname -m)" in x86_64|amd64) a=x86_64 ;; *) a=aarch64 ;; esac
+export DOTFILES_LITE="$D"
+# rg for :find and :grep, also when nvim is started without activate.
+PATH="$D/$a/bin:$PATH"
+export PATH
+mkdir -p "$D/state/nvim"
+# Neovim creates its data/state/cache dirs at startup; point them into the
+# bundle. init.lua restores the originals for programs Neovim starts.
+export DOTFILES_LITE_XDG="${XDG_DATA_HOME-unset}|${XDG_STATE_HOME-unset}|${XDG_CACHE_HOME-unset}"
+export XDG_DATA_HOME="$D/state/xdg/data" XDG_STATE_HOME="$D/state/xdg/state" XDG_CACHE_HOME="$D/state/xdg/cache"
+NVIM_LOG_FILE="$D/state/nvim/log" exec "$D/$a/nvim/bin/nvim" -u "$D/config/nvim/init.lua" "$@"
