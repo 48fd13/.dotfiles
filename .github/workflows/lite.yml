@@ -1,14 +1,24 @@
 # Build the offline server bundle (lite/) and publish it as a GitHub release.
 #
-# Push a tag such as lite-v2026.11.25 to build and release. A manual run
-# (Actions tab, "Run workflow") builds only and keeps the bundle as a workflow
-# artifact. Each CPU is compiled on its own native runner, so nothing is emulated.
+# Every run that passes the smoke test publishes a release:
+# - a push to main that changes lite/ or this workflow
+# - a manual run (Actions tab, "Run workflow")
+# - a pushed tag such as lite-v2026.11.25, which keeps that tag name
+# Other runs get the tag lite-vYYYY.MM.DD-<run number>.
+# Each CPU is compiled on its own native runner, so nothing is emulated.
 name: lite bundle
 
 on:
   push:
+    branches: [main]
+    paths: ["lite/**", ".github/workflows/lite.yml"]
     tags: ["lite-v*"]
   workflow_dispatch:
+
+# Two pushes in a row publish in order, never at the same time.
+concurrency:
+  group: lite-release
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -24,13 +34,13 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Compile static tmux and Neovim
         run: lite/build.sh --compile ${{ matrix.arch }}
       # A tarball keeps the executable bits, which workflow artifacts drop.
       - name: Pack compiled binaries
         run: tar -czf compiled-${{ matrix.arch }}.tar.gz -C lite/.cache tmux-build-${{ matrix.arch }} nvim-build-${{ matrix.arch }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: compiled-${{ matrix.arch }}
           path: compiled-${{ matrix.arch }}.tar.gz
@@ -42,8 +52,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: compiled-*
           merge-multiple: true
@@ -53,7 +63,7 @@ jobs:
           for f in compiled-*.tar.gz; do tar -xzf "$f" -C lite/.cache; done
       - name: Assemble bundle
         run: lite/build.sh
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@v4
         with:
           platforms: arm64
       - name: Smoke test offline on both CPUs
@@ -67,20 +77,16 @@ jobs:
                 fzf --version && jq --version && zoxide --version
                 nvim --headless -c help -c "lua assert(vim.v.errmsg == \"\", vim.v.errmsg)" -c "qa!"'
           done
-      - name: Keep the bundle (manual runs)
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
-        with:
-          name: dotfiles-lite
-          path: |
-            lite/dist/dotfiles-lite.tar.gz
-            lite/dist/dotfiles-lite.tar.gz.sha256
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/lite-v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
+          if [[ "$GITHUB_REF" == refs/tags/lite-v* ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="lite-v$(date -u +%Y.%m.%d)-$GITHUB_RUN_NUMBER"
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" \
             lite/dist/dotfiles-lite.tar.gz lite/dist/dotfiles-lite.tar.gz.sha256 \
-            --title "dotfiles-lite $GITHUB_REF_NAME" \
+            --title "dotfiles-lite $tag" \
             --notes-file <(printf 'Offline server bundle (x86_64 and aarch64 Linux).\n\n```\n%s\n```\n' "$(tar -xzOf lite/dist/dotfiles-lite.tar.gz dotfiles-lite/VERSION)")

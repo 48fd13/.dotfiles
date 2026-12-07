@@ -94,7 +94,9 @@ For servers that should not download anything, or where you do not want to
 change the account: build one tarball on the workstation, copy it over, use it
 on demand.
 
-Get it from the latest GitHub release. On a server that can reach GitHub:
+Get it from the latest GitHub release. The `lite bundle` workflow publishes
+one automatically whenever a push to `main` changes `lite/`, and on every
+manual run from the Actions tab. On a server that can reach GitHub:
 
 ```sh
 cd /tmp
